@@ -8,6 +8,8 @@
 - `--safe-mode`를 켜면 API Key·이메일 같은 민감정보를 마스킹하고, 전송하는 diff의 양을 제한합니다.
 - 결과는 **초안**입니다. `git commit`, `git push`, PR 생성은 하지 않습니다. 사용자가 검토한 뒤 적용합니다.
 
+> 설계 이유와 동료 평가 질문에 대한 답은 [docs/PROJECT_EXPLANATION.md](docs/PROJECT_EXPLANATION.md)에 정리했습니다.
+
 ## 목차
 
 1. [설치](#1-설치)
