@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.env.*
+*.log
+commit_msg.txt
+pr_draft.md
+.DS_Store
