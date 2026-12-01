@@ -1,0 +1,35 @@
+{
+  "name": "codyssey 개인 미션 컨벤션",
+  "language": "ko",
+  "commit": {
+    "types": ["feat", "fix", "docs", "refactor", "test", "chore"],
+    "use_scope": false,
+    "title_style": "`type: 한국어 요약`. 무엇을 어떻게 바꿨는지 드러나게 쓰고 '~추가', '~수정', '~분리', '~보완'처럼 끝낸다. 마침표·이모지 금지. '수정', '수정2'처럼 대상이 불분명한 제목 금지",
+    "body_style": "불릿마다 대상 파일 경로를 백틱(`)으로 감싸 적고, 왜 바꿨는지 한 구절 덧붙인다",
+    "examples": [
+      "feat: 리뷰 목록 10개 단위 페이지네이션",
+      "fix: 수정 화면에서 소유권을 검사하도록 보완",
+      "refactor: 큰 모듈을 책임별로 분리",
+      "docs: README 폴더 구조를 실제 저장소 구조와 일치하도록 수정"
+    ]
+  },
+  "pr": {
+    "title_style": "커밋 제목과 같은 `type: 무엇을 어떻게 변경했는지` 형식",
+    "tone": "'~했습니다' 체. 파일 경로와 명령어는 백틱으로 감싼다",
+    "checklist": [
+      "커밋 메시지가 `<type>: <내용>` 형식이고 대상이 불분명한 메시지가 없다",
+      "README 등 관련 문서를 변경 내용에 맞게 갱신했다",
+      "diff에 API Key·개인정보 같은 민감정보가 없다",
+      "충돌 마커가 남아 있지 않다"
+    ]
+  },
+  "safe_mode": {
+    "max_files": 10,
+    "max_lines": 200,
+    "extra_patterns": [
+      {"name": "internal_url", "regex": "https?://[\\w.-]+\\.(?:internal|local|corp)\\S*"},
+      {"name": "ipv4", "regex": "\\b(?:10|172\\.(?:1[6-9]|2\\d|3[01])|192\\.168)(?:\\.\\d{1,3}){2,3}\\b"}
+    ],
+    "exclude_globs": ["*.sqlite", "*.db"]
+  }
+}
