@@ -16,6 +16,7 @@
 2. [API Key 환경변수 설정](#2-api-key-환경변수-설정)
 3. [사용법](#3-사용법)
 4. [출력 예시](#4-출력-예시)
+   - [출력 예시 재현과 동료 평가](#출력-예시-재현과-동료-평가)
 5. [CLI 옵션과 API 파라미터](#5-cli-옵션과-api-파라미터)
 6. [동작 흐름과 설계](#6-동작-흐름과-설계)
 7. [출력 형식 검증과 후처리](#7-출력-형식-검증과-후처리)
@@ -24,7 +25,6 @@
 10. [비용 · 요청 횟수와 권장 사용법](#10-비용--요청-횟수와-권장-사용법)
 11. [테스트](#11-테스트)
 12. [폴더 구조](#12-폴더-구조)
-13. [출력 예시 재현과 동료 평가](#13-출력-예시-재현과-동료-평가)
 
 ---
 
@@ -141,7 +141,7 @@ python3 main.py --help                    # 전체 도움말
 > 아래 출력에서 `[INFO]` 같은 로그 줄과 구분선 형식은 도구가 실제로 출력하는 그대로입니다.
 > 커밋 메시지와 PR 본문의 문구는 AI가 생성하므로 실행할 때마다 달라집니다.
 
-같은 출력 형식을 직접 확인하려면 [출력 예시 재현과 동료 평가](#13-출력-예시-재현과-동료-평가)의 순서대로 실행합니다.
+같은 출력 형식을 직접 확인하려면 [출력 예시 재현과 동료 평가](#출력-예시-재현과-동료-평가)의 순서대로 실행합니다.
 
 ### 커밋 메시지
 
@@ -239,6 +239,135 @@ $ cd src && python3 ../main.py commit   # 루트가 아닌 곳에서 실행
 | `stop_reason: max_tokens` | 응답이 잘렸으니 `--max-tokens`를 늘리라는 안내 | 1 |
 | `stop_reason: refusal` | 모델 거절 + `--safe-mode` 안내 | 1 |
 | 변경 사항 없음 | `변경 사항이 없습니다` | 0 |
+
+### 출력 예시 재현과 동료 평가
+
+아래 순서대로 실행하면 파일 3개를 변경한 뒤 커밋 메시지와 PR 초안을 실제 API로 생성할 수 있습니다. 파일 수와 diff 줄 수, 생성 문구는 입력에 따라 달라집니다.
+
+#### 1) 임시 저장소 준비
+
+[2장](#2-api-key-환경변수-설정)에 따라 B3-2 루트의 `.env`에 `CODYSSEY_API_KEY`를 설정합니다. B3-2 루트에서 아래 명령을 실행한 다음 같은 터미널을 계속 사용합니다. 도구는 B3-2의 `main.py`를 사용하고, 변경과 커밋은 임시 저장소에 만듭니다.
+
+```bash
+project_root="$PWD"
+set -a
+source "$project_root/.env"
+set +a
+
+demo_dir=$(mktemp -d /tmp/gitgen-eval.XXXXXX)
+git init -q -b main "$demo_dir"
+cp "$project_root/.ai-gitgen.json" "$project_root/.gitignore" "$demo_dir/"
+cd "$demo_dir"
+git config user.name "Demo"
+git config user.email "demo@example.test"
+git config commit.gpgsign false
+git config core.hooksPath /dev/null
+git add .ai-gitgen.json .gitignore
+git commit -qm "chore: 시연 기준점 생성"
+```
+
+#### 2) 변경 없음과 키 누락 확인
+
+작업 트리가 깨끗한 상태에서 실행합니다. `변경 사항이 없습니다`가 출력되고 종료 코드는 0입니다.
+
+```bash
+python3 "$project_root/main.py" commit --provider codyssey
+echo "종료 코드 = $?"
+```
+
+시연용 파일 3개를 만들고 스테이징합니다. `git status --short`와 `git diff --cached`로 도구가 읽을 변경을 확인합니다.
+
+```bash
+git switch -c feature/normalize-name
+printf 'def normalize_name(name):\n    return name.strip()\n' > demo_names.py
+printf 'from demo_names import normalize_name\n\nassert normalize_name("  Mina  ") == "Mina"\nprint("PASS")\n' > test_demo_names.py
+printf '사용자 이름의 앞뒤 공백을 제거합니다.\n확인 명령은 python3 test_demo_names.py 입니다.\n' > demo_usage.txt
+git add demo_names.py test_demo_names.py demo_usage.txt
+git status --short
+git diff --cached
+```
+
+아래 명령에서만 키를 빼고 실행합니다. `CODYSSEY_API_KEY 환경변수가 설정되지 않았습니다`가 출력되고 종료 코드는 1입니다.
+
+```bash
+env -u CODYSSEY_API_KEY python3 "$project_root/main.py" commit --provider codyssey
+echo "종료 코드 = $?"
+```
+
+#### 3) 커밋 메시지와 PR 초안 출력
+
+```bash
+python3 "$project_root/main.py" commit --provider codyssey --safe-mode \
+  --context "이름 앞뒤 공백 때문에 동일한 이름이 다르게 처리되는 문제를 해결합니다. 확인 명령은 python3 test_demo_names.py입니다." \
+  -o commit_msg.txt
+```
+
+터미널에서 변경 파일 3개, diff 줄 수, API 호출 횟수, `--- Commit Message ---` 아래의 제목을 확인합니다. 생성한 메시지가 실제 변경과 맞으면 다음 명령을 실행합니다.
+
+```bash
+cat commit_msg.txt
+git commit -F commit_msg.txt
+git diff --stat main...HEAD
+python3 "$project_root/main.py" pr --provider codyssey --base main --safe-mode \
+  --context "이름 앞뒤 공백을 제거합니다. 확인 명령은 python3 test_demo_names.py입니다." \
+  -o pr_draft.md
+python3 test_demo_names.py
+```
+
+터미널에서 `--- PR Title ---`과 `--- PR Body ---`가 각각 출력되는지 확인합니다. 본문에는 `Why`, `What`, `How to Test` 순서로 실제 내용이 담긴 불릿이 하나 이상씩 있어야 합니다. `직접 작성 필요`만 표시된 섹션은 사용자가 채워야 합니다. 예제 확인 명령은 `PASS`를 출력합니다.
+
+#### 4) 출력 토큰 상한 변경 비교
+
+같은 브랜치와 모델을 사용하고 `--max-tokens` 값만 변경합니다.
+
+```bash
+python3 "$project_root/main.py" pr --provider codyssey --base main --safe-mode --model claude-sonnet-4 --max-tokens 24
+python3 "$project_root/main.py" pr --provider codyssey --base main --safe-mode --model claude-sonnet-4 --max-tokens 1024
+```
+
+출력이 상한에 걸리면 도구가 잘림 오류를 표시합니다. 두 실행이 모두 성공했다면 로그의 출력 토큰 수와 본문 내용을 비교합니다. 생성 결과가 같거나 인증에 실패한 경우에는 옵션 변경에 따른 출력 차이를 확인하지 못한 것으로 기록합니다.
+
+#### 5) 저장된 초안의 길이와 형식 검사
+
+3단계에서 생성한 `commit_msg.txt`와 `pr_draft.md`로 제목 길이, PR 섹션의 순서와 불릿 수를 확인합니다.
+
+```bash
+python3 - <<'PY'
+import re
+from pathlib import Path
+
+commit_lines = Path("commit_msg.txt").read_text(encoding="utf-8").splitlines()
+commit_title = commit_lines[0] if commit_lines else ""
+pr_title, _, body = Path("pr_draft.md").read_text(encoding="utf-8").partition("\n\n")
+required = ["Why", "What", "How to Test"]
+parts = re.split(r"^## (.+)$", body, flags=re.MULTILINE)
+headings = parts[1::2]
+counts = {
+    heading: sum(
+        line.startswith("- ") and bool(line[2:].strip()) and "직접 작성 필요" not in line
+        for line in content.splitlines()
+    )
+    for heading, content in zip(headings, parts[2::2])
+}
+
+print(f"커밋 제목 {len(commit_title)}자 (권장 50자, 최대 72자)")
+print(f"PR 제목 {len(pr_title)}자 (최대 80자)")
+for heading in required:
+    print(f"{heading} 불릿 {counts.get(heading, 0)}개")
+
+passed = (
+    0 < len(commit_title) <= 72
+    and 0 < len(pr_title) <= 80
+    and "\n" not in pr_title
+    and headings[:3] == required
+    and all(counts.get(heading, 0) >= 1 for heading in required)
+)
+print("형식 검사 PASS" if passed else "형식 검사 FAIL")
+raise SystemExit(0 if passed else 1)
+PY
+```
+
+커밋 본문은 선택 사항입니다. 본문이 출력됐다면 변경 파일을 언급하거나 핵심 변경을 불릿으로 설명하는지 확인합니다. 실제 API 요청이 실패한 경우 [11장 테스트](#11-테스트)에서 모의 API 동작을 확인하고, 실제 초안 생성 여부는 별도로 기록합니다.
 
 ## 5. CLI 옵션과 API 파라미터
 
@@ -493,132 +622,3 @@ B3-2/
     ├── mock_server.py       # 가짜 API 서버
     └── test_*.py
 ```
-
-## 13. 출력 예시 재현과 동료 평가
-
-아래 순서대로 실행하면 파일 3개를 변경한 뒤 커밋 메시지와 PR 초안을 실제 API로 생성할 수 있습니다. 파일 수와 diff 줄 수, 생성 문구는 입력에 따라 달라집니다.
-
-### 1) 임시 저장소 준비
-
-[2장](#2-api-key-환경변수-설정)에 따라 B3-2 루트의 `.env`에 `CODYSSEY_API_KEY`를 설정합니다. B3-2 루트에서 아래 명령을 실행한 다음 같은 터미널을 계속 사용합니다. 도구는 B3-2의 `main.py`를 사용하고, 변경과 커밋은 임시 저장소에 만듭니다.
-
-```bash
-project_root="$PWD"
-set -a
-source "$project_root/.env"
-set +a
-
-demo_dir=$(mktemp -d /tmp/gitgen-eval.XXXXXX)
-git init -q -b main "$demo_dir"
-cp "$project_root/.ai-gitgen.json" "$project_root/.gitignore" "$demo_dir/"
-cd "$demo_dir"
-git config user.name "Demo"
-git config user.email "demo@example.test"
-git config commit.gpgsign false
-git config core.hooksPath /dev/null
-git add .ai-gitgen.json .gitignore
-git commit -qm "chore: 시연 기준점 생성"
-```
-
-### 2) 변경 없음과 키 누락 확인
-
-작업 트리가 깨끗한 상태에서 실행합니다. `변경 사항이 없습니다`가 출력되고 종료 코드는 0입니다.
-
-```bash
-python3 "$project_root/main.py" commit --provider codyssey
-echo "종료 코드 = $?"
-```
-
-시연용 파일 3개를 만들고 스테이징합니다. `git status --short`와 `git diff --cached`로 도구가 읽을 변경을 확인합니다.
-
-```bash
-git switch -c feature/normalize-name
-printf 'def normalize_name(name):\n    return name.strip()\n' > demo_names.py
-printf 'from demo_names import normalize_name\n\nassert normalize_name("  Mina  ") == "Mina"\nprint("PASS")\n' > test_demo_names.py
-printf '사용자 이름의 앞뒤 공백을 제거합니다.\n확인 명령은 python3 test_demo_names.py 입니다.\n' > demo_usage.txt
-git add demo_names.py test_demo_names.py demo_usage.txt
-git status --short
-git diff --cached
-```
-
-아래 명령에서만 키를 빼고 실행합니다. `CODYSSEY_API_KEY 환경변수가 설정되지 않았습니다`가 출력되고 종료 코드는 1입니다.
-
-```bash
-env -u CODYSSEY_API_KEY python3 "$project_root/main.py" commit --provider codyssey
-echo "종료 코드 = $?"
-```
-
-### 3) 커밋 메시지와 PR 초안 출력
-
-```bash
-python3 "$project_root/main.py" commit --provider codyssey --safe-mode \
-  --context "이름 앞뒤 공백 때문에 동일한 이름이 다르게 처리되는 문제를 해결합니다. 확인 명령은 python3 test_demo_names.py입니다." \
-  -o commit_msg.txt
-```
-
-터미널에서 변경 파일 3개, diff 줄 수, API 호출 횟수, `--- Commit Message ---` 아래의 제목을 확인합니다. 생성한 메시지가 실제 변경과 맞으면 다음 명령을 실행합니다.
-
-```bash
-cat commit_msg.txt
-git commit -F commit_msg.txt
-git diff --stat main...HEAD
-python3 "$project_root/main.py" pr --provider codyssey --base main --safe-mode \
-  --context "이름 앞뒤 공백을 제거합니다. 확인 명령은 python3 test_demo_names.py입니다." \
-  -o pr_draft.md
-python3 test_demo_names.py
-```
-
-터미널에서 `--- PR Title ---`과 `--- PR Body ---`가 각각 출력되는지 확인합니다. 본문에는 `Why`, `What`, `How to Test` 순서로 실제 내용이 담긴 불릿이 하나 이상씩 있어야 합니다. `직접 작성 필요`만 표시된 섹션은 사용자가 채워야 합니다. 예제 확인 명령은 `PASS`를 출력합니다.
-
-### 4) 출력 토큰 상한 변경 비교
-
-같은 브랜치와 모델을 사용하고 `--max-tokens` 값만 변경합니다.
-
-```bash
-python3 "$project_root/main.py" pr --provider codyssey --base main --safe-mode --model claude-sonnet-4 --max-tokens 24
-python3 "$project_root/main.py" pr --provider codyssey --base main --safe-mode --model claude-sonnet-4 --max-tokens 1024
-```
-
-출력이 상한에 걸리면 도구가 잘림 오류를 표시합니다. 두 실행이 모두 성공했다면 로그의 출력 토큰 수와 본문 내용을 비교합니다. 생성 결과가 같거나 인증에 실패한 경우에는 옵션 변경에 따른 출력 차이를 확인하지 못한 것으로 기록합니다.
-
-### 5) 저장된 초안의 길이와 형식 검사
-
-3단계에서 생성한 `commit_msg.txt`와 `pr_draft.md`로 제목 길이, PR 섹션의 순서와 불릿 수를 확인합니다.
-
-```bash
-python3 - <<'PY'
-import re
-from pathlib import Path
-
-commit_lines = Path("commit_msg.txt").read_text(encoding="utf-8").splitlines()
-commit_title = commit_lines[0] if commit_lines else ""
-pr_title, _, body = Path("pr_draft.md").read_text(encoding="utf-8").partition("\n\n")
-required = ["Why", "What", "How to Test"]
-parts = re.split(r"^## (.+)$", body, flags=re.MULTILINE)
-headings = parts[1::2]
-counts = {
-    heading: sum(
-        line.startswith("- ") and bool(line[2:].strip()) and "직접 작성 필요" not in line
-        for line in content.splitlines()
-    )
-    for heading, content in zip(headings, parts[2::2])
-}
-
-print(f"커밋 제목 {len(commit_title)}자 (권장 50자, 최대 72자)")
-print(f"PR 제목 {len(pr_title)}자 (최대 80자)")
-for heading in required:
-    print(f"{heading} 불릿 {counts.get(heading, 0)}개")
-
-passed = (
-    0 < len(commit_title) <= 72
-    and 0 < len(pr_title) <= 80
-    and "\n" not in pr_title
-    and headings[:3] == required
-    and all(counts.get(heading, 0) >= 1 for heading in required)
-)
-print("형식 검사 PASS" if passed else "형식 검사 FAIL")
-raise SystemExit(0 if passed else 1)
-PY
-```
-
-커밋 본문은 선택 사항입니다. 본문이 출력됐다면 변경 파일을 언급하거나 핵심 변경을 불릿으로 설명하는지 확인합니다. 실제 API 요청이 실패한 경우 [11장 테스트](#11-테스트)에서 모의 API 동작을 확인하고, 실제 초안 생성 여부는 별도로 기록합니다.
