@@ -21,6 +21,7 @@ HARD_LIMIT_CHARS = 60_000
 # (이름, 정규식) — 이름은 [MASKED:이름] 으로 표시된다. 위에서부터 순서대로 적용한다.
 DEFAULT_PATTERNS: list[tuple[str, str]] = [
     ("private_key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+    ("codyssey_key", r"\bsk-cody-[A-Za-z0-9_-]+"),
     ("anthropic_key", r"sk-ant-[A-Za-z0-9_\-]{10,}"),
     ("openai_key", r"sk-(?:proj-)?[A-Za-z0-9_\-]{20,}"),
     ("aws_access_key", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),

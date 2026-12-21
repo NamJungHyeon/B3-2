@@ -31,6 +31,7 @@ def write(repo: str, path: str, content: str) -> None:
 
 
 def run_cli(repo: str, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
-    base = {k: v for k, v in os.environ.items() if k not in ("AI_API_KEY", "ANTHROPIC_API_KEY", "AI_API_BASE_URL")}
+    isolated = {"AI_API_KEY", "ANTHROPIC_API_KEY", "AI_API_BASE_URL", "CODYSSEY_API_KEY", "CODYSSEY_API_BASE_URL"}
+    base = {k: v for k, v in os.environ.items() if k not in isolated}
     base.update(env or {})
     return subprocess.run([sys.executable, MAIN, *args], cwd=repo, capture_output=True, text=True, env=base)

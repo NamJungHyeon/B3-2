@@ -148,6 +148,60 @@ class E2ETest(unittest.TestCase):
         self.assertIn("type은 다음 중 하나: feat, fix", api.requests[0]["body"]["system"])
         self.assertEqual(len(api.requests), 2)  # prefix 위반으로 1회 재생성
 
+    def test_codyssey_commit_uses_anthropic_compatible_request(self):
+        with MockAPI([text_response(COMMIT_TEXT)]) as api:
+            r = run_cli(self.repo, "commit", "--effort", "high", env={
+                "CODYSSEY_API_KEY": "mock-codyssey-key", "CODYSSEY_API_BASE_URL": api.url,
+                "AI_API_KEY": "mock-direct-key", "AI_API_BASE_URL": "http://127.0.0.1:1",
+            })
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("--- Commit Message ---", r.stdout)
+        req = api.requests[0]
+        self.assertEqual(req["path"], "/v1/messages")
+        headers = {k.lower(): v for k, v in req["headers"].items()}
+        self.assertEqual(headers["x-api-key"], "mock-codyssey-key")
+        self.assertEqual(headers["anthropic-version"], "2023-06-01")
+        self.assertNotIn("authorization", headers)
+        self.assertNotIn("anthropic-beta", headers)
+        self.assertEqual(set(req["body"]), {"model", "system", "max_tokens", "messages"})
+        self.assertEqual(req["body"]["model"], "claude-sonnet-4")
+        self.assertEqual(req["body"]["max_tokens"], 8192)
+
+    def test_codyssey_pr_parameters_and_key_masking(self):
+        dummy_key = "sk-cody-live-test-only-not-a-real-key"
+        write(self.repo, "note.txt", "Example value: " + dummy_key + "\n")
+        with MockAPI([text_response(PR_TEXT)]) as api:
+            r = run_cli(self.repo, "pr", "--provider", "codyssey", "--safe-mode", "--model", "claude-haiku-4",
+                        "--temperature", "0.2", "--max-tokens", "512", env={
+                            "CODYSSEY_API_KEY": "mock-codyssey-key", "CODYSSEY_API_BASE_URL": api.url})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("--- PR Body ---", r.stdout)
+        body = api.requests[0]["body"]
+        self.assertEqual((body["model"], body["temperature"], body["max_tokens"]), ("claude-haiku-4", 0.2, 512))
+        self.assertNotIn(dummy_key, body["messages"][0]["content"])
+        self.assertIn("[MASKED:codyssey_key]", body["messages"][0]["content"])
+
+    def test_codyssey_requires_its_own_key(self):
+        r = run_cli(self.repo, "commit", "--provider", "codyssey", env={"AI_API_KEY": "mock-direct-key"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("CODYSSEY_API_KEY 환경변수가 설정되지 않았습니다", r.stderr)
+
+    def test_codyssey_key_in_direct_variable_is_rejected(self):
+        with MockAPI([text_response(COMMIT_TEXT)]) as api:
+            r = run_cli(self.repo, "commit", env={"AI_API_KEY": "sk-cody-live-fake", "AI_API_BASE_URL": api.url})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("CODYSSEY_API_KEY", r.stderr)
+        self.assertEqual(api.requests, [])
+
+    def test_codyssey_auth_error_hints_without_echoing_key(self):
+        dummy_key = "mock-codyssey-key"
+        with MockAPI([error_response(401, "authentication_error", f"invalid key: {dummy_key}")]) as api:
+            r = run_cli(self.repo, "commit", env={"CODYSSEY_API_KEY": dummy_key, "CODYSSEY_API_BASE_URL": api.url})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("인증 실패(401)", r.stderr)
+        self.assertIn("CODYSSEY_API_KEY", r.stderr)
+        self.assertNotIn(dummy_key, r.stderr)
+
     def test_not_repo_root(self):
         os.makedirs(os.path.join(self.repo, "sub"))
         r = run_cli(os.path.join(self.repo, "sub"), "commit")

@@ -15,7 +15,9 @@ EFFORT_CHOICES = ("low", "medium", "high", "xhigh", "max")
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     api = common.add_argument_group("AI API 옵션")
-    api.add_argument("--model", default=ai_client.DEFAULT_MODEL, help=f"모델 ID (기본: {ai_client.DEFAULT_MODEL})")
+    api.add_argument("--provider", choices=tuple(ai_client.PROVIDERS),
+                     help="API 제공자 (기본: CODYSSEY_API_KEY가 있으면 codyssey, 아니면 anthropic)")
+    api.add_argument("--model", help="모델 ID (기본: 코디세이 claude-sonnet-4 / Anthropic claude-opus-5-5)")
     api.add_argument("--temperature", type=float, default=None,
                      help="0.0~1.0. 낮을수록 일관적, 높을수록 다양. 지원 모델에서만 전송 (예: claude-haiku-4-5)")
     api.add_argument("--max-tokens", type=int, default=ai_client.DEFAULT_MAX_TOKENS,
@@ -84,17 +86,20 @@ def prepare_diff(changes: GitChanges, policy: safe_mode.SafePolicy) -> safe_mode
 
 
 def make_client(args: argparse.Namespace) -> AIClient:
+    provider = ai_client.select_provider(args.provider)
+    model = args.model or provider.default_model
     temperature = args.temperature
-    if temperature is not None and not ai_client.supports_temperature(args.model):
-        output.warn(f"{args.model} 모델은 temperature를 지원하지 않아 전송하지 않습니다. (예: --model claude-haiku-4-5 에서 사용)")
+    if temperature is not None and not ai_client.supports_temperature(model):
+        haiku = "claude-haiku-4-5" if provider.direct_anthropic else "claude-haiku-4"
+        output.warn(f"{model} 모델은 temperature를 지원하지 않아 전송하지 않습니다. (예: --model {haiku} 에서 사용)")
         temperature = None
     effort = args.effort
-    if ai_client.supports_effort(args.model):
+    if provider.direct_anthropic and ai_client.supports_effort(model):
         effort = effort or "low"
     elif effort:
-        output.warn(f"{args.model} 모델은 effort를 지원하지 않아 전송하지 않습니다.")
+        output.warn("선택한 API 제공자 또는 모델에는 effort를 전송하지 않습니다.")
         effort = None
-    return AIClient(ai_client.get_api_key(), model=args.model, max_tokens=args.max_tokens,
+    return AIClient(ai_client.get_api_key(provider), provider=provider, model=model, max_tokens=args.max_tokens,
                     temperature=temperature, effort=effort, timeout=args.timeout)
 
 
